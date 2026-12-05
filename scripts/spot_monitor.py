@@ -74,11 +74,12 @@ def run(start=False):
             p["mark"]=float(tk["lastPrice"])
             k=get("/api/v3/klines",{"symbol":p["symbol"],"interval":"1h","limit":3})
             last=k[-2]; lo=float(last[3]); hi=float(last[2]); exitp=None; reason=None
-            if lo<=p["stop"]:exitp=p["stop"];reason="stop"
-            elif hi>=p["target"]:exitp=p["target"];reason="target"
+            if int(last[0])>p.get("entry_candle",0):
+                if lo<=p["stop"]:exitp=p["stop"];reason="stop"
+                elif hi>=p["target"]:exitp=p["target"];reason="target"
             if exitp is not None:
                 proceeds=p["qty"]*exitp*(1-FEE); pnl=proceeds-p["cost"]
-                s["cash"]+=proceeds;s["trades"].append(dict(symbol=p["symbol"],entry=p["entry"],exit=exitp,pnl=round(pnl,6),reason=reason,closed=stamp(utc())))
+                s["cash"]+=proceeds;s["trades"].append(dict(symbol=p["symbol"],entry=p["entry"],exit=exitp,pnl=round(pnl,6),fees=round(p["buy_fee"]+p["qty"]*exitp*FEE,6),reason=reason,closed=stamp(utc())))
                 s["position"]=None
             else:p["unrealized"]=p["qty"]*p["mark"]-p["cost"]
     if not s.get("position"):
@@ -88,13 +89,12 @@ def run(start=False):
             entry=o["price"]; stop=entry-1.5*o["atr"]; qty=min((s["cash"]*RISK)/(entry-stop),(s["cash"]*MAX_NOTIONAL)/entry)
             cost=qty*entry*(1+FEE)
             if qty>0 and cost<=s["cash"]:
-                s["cash"]-=cost;s["position"]=dict(symbol=o["symbol"],entry=entry,mark=entry,stop=stop,target=entry+2*(entry-stop),qty=qty,cost=cost,unrealized=-qty*entry*FEE,opened=stamp(utc()));break
+                s["cash"]-=cost;s["position"]=dict(symbol=o["symbol"],entry=entry,mark=entry,stop=stop,target=entry+2*(entry-stop),qty=qty,cost=cost,buy_fee=qty*entry*FEE,entry_candle=o["candle"],unrealized=-qty*entry*FEE,opened=stamp(utc()));break
     p=s.get("position"); unreal=p["qty"]*p["mark"]-p["cost"] if p else 0
     equity=s["cash"]+(p["qty"]*p["mark"] if p else 0); realized=sum(x["pnl"] for x in s["trades"])
-    fees=sum(x["entry"]*0 for x in []) # Explicitly reported below as estimated ledger fees.
-    fees=sum(x["entry"]*0 for x in s["trades"])
+    fees=sum(x.get("fees",0) for x in s["trades"])+(p.get("buy_fee",0) if p else 0)
     s.update(equity=round(equity,6),realized=round(realized,6),unrealized=round(unreal,6),return_pct=round((equity/START-1)*100,3))
-    lines=["# Binance Spot USDT — paper monitor",f"- Status: **{s['status']}** | Scan {s['scans']}",f"- Updated: {s['updated']} UTC",f"- Session: {s['started']} → {s['ends']}",f"- Universe screened: {len(ticks)} spot USDT pairs; detailed 1h charts: {len(top)} highest-volume pairs",f"- Cash: **USD {s['cash']:.2f}** | Equity: **USD {equity:.2f}** | Return: **{s['return_pct']:.2f}%**",f"- Realized P&L: USD {realized:.2f} | Unrealized P&L: USD {unreal:.2f}"]
+    lines=["# Binance Spot USDT — paper monitor",f"- Status: **{s['status']}** | Scan {s['scans']}",f"- Updated: {s['updated']} UTC",f"- Session: {s['started']} → {s['ends']}",f"- Universe screened: {len(ticks)} spot USDT pairs; detailed 1h charts: {len(top)} highest-volume pairs",f"- Cash: **USD {s['cash']:.2f}** | Equity: **USD {equity:.2f}** | Return: **{s['return_pct']:.2f}%**",f"- Realized P&L: USD {realized:.2f} | Unrealized P&L: USD {unreal:.2f} | Estimated fees: USD {fees:.2f}"]
     lines+=["","## Open paper position"]
     lines += [f"- {p['symbol']} entry {p['entry']:.6g}; mark {p['mark']:.6g}; stop {p['stop']:.6g}; target {p['target']:.6g}" if p else "- None; holding USDT."]
     lines+=["","## Qualified opportunities"]
