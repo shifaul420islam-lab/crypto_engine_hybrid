@@ -1,0 +1,43 @@
+name: Binance Spot Paper Monitor
+on:
+  workflow_dispatch:
+    inputs:
+      start_session:
+        description: Start a fresh 24-hour $100 paper session
+        required: true
+        type: boolean
+        default: true
+  schedule:
+    - cron: "*/15 * * * *"
+permissions:
+  contents: write
+concurrency:
+  group: binance-spot-paper-monitor
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start new 24-hour paper session
+        if: github.event_name == 'workflow_dispatch' && inputs.start_session
+        run: python scripts/spot_monitor.py --start
+      - name: Run scheduled or continuation scan
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.start_session)
+        run: python scripts/spot_monitor.py
+      - name: Commit state and latest report
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/state.json reports/latest.md
+          if ! git diff --cached --quiet; then
+            git commit -m "Update 15-minute paper market report"
+            git push origin HEAD:main
+          fi
